@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback, createContext, useContext } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, ComposedChart, Area } from 'recharts';
-import { Upload, Download, Filter, TrendingUp, TrendingDown, Users, DollarSign, Clock, AlertTriangle, CheckCircle, XCircle, BarChart3, Circle, Activity, Target, Award, FileSpreadsheet, Edit3, Save, X, ChevronDown, ChevronUp, Search, Settings, RefreshCw, Trash2, Plus, Check, AlertCircle, Info } from 'lucide-react';
+import { Upload, Download, Filter, TrendingUp, TrendingDown, Users, DollarSign, Clock, AlertTriangle, CheckCircle, XCircle, BarChart3, Circle, Activity, Target, Award, FileSpreadsheet, Edit3, Save, X, ChevronDown, ChevronUp, Search, Settings, RefreshCw, Trash2, Plus, Check, AlertCircle, Info, MapPin } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
 // ============================================
@@ -1123,7 +1123,7 @@ function GlosaAnalyzerContent() {
   const [equipesTable, setEquipesTable] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [filters, setFilters] = useState({ dateStart: '', dateEnd: '', equipes: [], responsabilidades: [], meses: [], supervisoes: [] });
+  const [filters, setFilters] = useState({ dateStart: '', dateEnd: '', equipes: [], responsabilidades: [], meses: [], supervisoes: [], localidades: [] });
   const [recalculatedCount, setRecalculatedCount] = useState(0);
 
   const valorHoraMap = useMemo(() => {
@@ -1141,6 +1141,16 @@ function GlosaAnalyzerContent() {
     equipesTable.forEach(eq => {
       if (eq.EQUIPE && eq['SUPERVISÃO']) {
         map[eq.EQUIPE] = eq['SUPERVISÃO'];
+      }
+    });
+    return map;
+  }, [equipesTable]);
+
+  const localidadeMap = useMemo(() => {
+    const map = {};
+    equipesTable.forEach(eq => {
+      if (eq.EQUIPE && eq['LOCALIDADE']) {
+        map[eq.EQUIPE] = eq['LOCALIDADE'];
       }
     });
     return map;
@@ -1250,19 +1260,26 @@ function GlosaAnalyzerContent() {
         if (!supervisao || !filters.supervisoes.includes(supervisao)) return false;
       }
 
+      // Filtro de localidades (múltiplas) - via lookup na tabela de equipes
+      if (filters.localidades.length > 0) {
+        const localidade = localidadeMap[row.EQUIPE];
+        if (!localidade || !filters.localidades.includes(localidade)) return false;
+      }
+
       // Filtros de data (intervalo)
       if (filters.dateStart && row.Data && row.Data < new Date(filters.dateStart)) return false;
       if (filters.dateEnd && row.Data && row.Data > new Date(filters.dateEnd)) return false;
 
       return true;
     });
-  }, [data, filters, supervisaoMap]);
+  }, [data, filters, supervisaoMap, localidadeMap]);
 
   const filterOptions = useMemo(() => ({
     equipes: [...new Set(data.map(d => d.EQUIPE).filter(Boolean))].sort(),
     responsabilidades: [...new Set(data.map(d => d.Responsabilidade).filter(Boolean))].sort(),
     meses: [...new Set(data.map(d => d.Mês).filter(Boolean))].sort((a, b) => a - b),
-    supervisoes: [...new Set(equipesTable.map(eq => eq['SUPERVISÃO']).filter(Boolean))].sort()
+    supervisoes: [...new Set(equipesTable.map(eq => eq['SUPERVISÃO']).filter(Boolean))].sort(),
+    localidades: [...new Set(equipesTable.map(eq => eq['LOCALIDADE']).filter(Boolean))].sort()
   }), [data, equipesTable]);
 
   const kpis = useMemo(() => {
@@ -1339,6 +1356,28 @@ function GlosaAnalyzerContent() {
       }))
       .sort((a, b) => b.valor - a.valor);
   }, [filteredData, supervisaoMap, kpis]);
+
+  const analysisByLocalidade = useMemo(() => {
+    const grouped = {};
+    filteredData.forEach(row => {
+      const localidade = localidadeMap[row.EQUIPE] || 'Não Informada';
+      if (!grouped[localidade]) grouped[localidade] = { localidade, qtd: 0, valor: 0, horas: 0, equipes: new Set() };
+      grouped[localidade].qtd++;
+      grouped[localidade].valor += row['Vlr. Glosa'] || 0;
+      grouped[localidade].horas += row['Indisponibilidade Apurada'] || 0;
+      grouped[localidade].equipes.add(row.EQUIPE);
+    });
+    return Object.values(grouped)
+      .map(l => ({
+        ...l,
+        qtdEquipes: l.equipes.size,
+        equipes: Array.from(l.equipes),
+        mediaValor: l.valor / l.qtd,
+        mediaHoras: l.horas / l.qtd,
+        percentualTotal: kpis ? (l.valor / kpis.valorTotal) * 100 : 0
+      }))
+      .sort((a, b) => b.valor - a.valor);
+  }, [filteredData, localidadeMap, kpis]);
 
   const evolucaoMensal = useMemo(() => {
     const grouped = {};
@@ -1684,6 +1723,62 @@ function GlosaAnalyzerContent() {
           </div>
         );
 
+      case 'localidade':
+        return (
+          <div className="bg-white p-6 rounded-xl shadow-lg">
+            <h3 className="text-lg font-semibold mb-4">Análise por Localidade</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-semibold">Rank</th>
+                    <th className="px-4 py-3 text-left font-semibold">Localidade</th>
+                    <th className="px-4 py-3 text-right font-semibold">Equipes</th>
+                    <th className="px-4 py-3 text-right font-semibold">Ocorrências</th>
+                    <th className="px-4 py-3 text-right font-semibold">Valor Total</th>
+                    <th className="px-4 py-3 text-right font-semibold">Média/Glosa</th>
+                    <th className="px-4 py-3 text-right font-semibold">Horas</th>
+                    <th className="px-4 py-3 text-right font-semibold">% Total</th>
+                    <th className="px-4 py-3 text-center font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {analysisByLocalidade.map((loc, idx) => (
+                    <tr key={loc.localidade} className="hover:bg-gray-50">
+                      <td className="px-4 py-3"><span className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${idx < 3 ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-600'}`}>{idx + 1}</span></td>
+                      <td className="px-4 py-3 font-medium">
+                        <div className="flex items-center gap-2">
+                          <MapPin size={14} className="text-gray-400" />
+                          {loc.localidade}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span className="inline-flex items-center gap-1 px-2 py-1 bg-blue-50 text-blue-700 rounded-full text-xs font-medium" title={loc.equipes.join(', ')}>
+                          <Users size={12} />
+                          {loc.qtdEquipes}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">{loc.qtd}</td>
+                      <td className="px-4 py-3 text-right font-semibold text-red-600">{formatCurrency(loc.valor)}</td>
+                      <td className="px-4 py-3 text-right">{formatCurrency(loc.mediaValor)}</td>
+                      <td className="px-4 py-3 text-right">{formatNumber(loc.horas, 1)}h</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <div className="w-16 bg-gray-200 rounded-full h-2"><div className="bg-blue-600 h-2 rounded-full" style={{ width: `${Math.min(loc.percentualTotal, 100)}%` }} /></div>
+                          <span className="text-xs">{formatPercent(loc.percentualTotal)}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {loc.qtd > 20 ? <span className="px-2 py-1 bg-red-100 text-red-600 text-xs rounded-full">Crítico</span> : loc.qtd > 10 ? <span className="px-2 py-1 bg-yellow-100 text-yellow-600 text-xs rounded-full">Atenção</span> : <span className="px-2 py-1 bg-green-100 text-green-600 text-xs rounded-full">Normal</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+
       case 'causas':
         return (
           <div className="bg-white p-6 rounded-xl shadow-lg">
@@ -1776,7 +1871,7 @@ function GlosaAnalyzerContent() {
         {data.length > 0 && (
           <div className="bg-white rounded-xl shadow-lg p-4 mb-6">
             <div className="flex items-center gap-2 mb-3"><Filter size={18} className="text-gray-500" aria-hidden="true" /><span className="font-semibold text-gray-700">Filtros</span></div>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4">
               <div>
                 <label htmlFor="filter-date-start" className="block text-xs text-gray-500 mb-1">Data Início</label>
                 <input id="filter-date-start" type="date" value={filters.dateStart} onChange={(e) => setFilters(f => ({ ...f, dateStart: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500" />
@@ -1800,6 +1895,13 @@ function GlosaAnalyzerContent() {
                 placeholder="Todas"
               />
               <MultiSelect
+                label="Localidade"
+                options={filterOptions.localidades}
+                selectedValues={filters.localidades}
+                onChange={(values) => setFilters(f => ({ ...f, localidades: values }))}
+                placeholder="Todas"
+              />
+              <MultiSelect
                 label="Causas Raiz"
                 options={filterOptions.responsabilidades}
                 selectedValues={filters.responsabilidades}
@@ -1815,8 +1917,8 @@ function GlosaAnalyzerContent() {
                 formatOption={(mes) => `Mês ${mes}`}
               />
             </div>
-            {(filters.dateStart || filters.dateEnd || filters.equipes.length > 0 || filters.supervisoes.length > 0 || filters.responsabilidades.length > 0 || filters.meses.length > 0) && (
-              <button onClick={() => setFilters({ dateStart: '', dateEnd: '', equipes: [], supervisoes: [], responsabilidades: [], meses: [] })} className="mt-3 text-sm text-blue-600 hover:underline">Limpar filtros</button>
+            {(filters.dateStart || filters.dateEnd || filters.equipes.length > 0 || filters.supervisoes.length > 0 || filters.localidades.length > 0 || filters.responsabilidades.length > 0 || filters.meses.length > 0) && (
+              <button onClick={() => setFilters({ dateStart: '', dateEnd: '', equipes: [], supervisoes: [], localidades: [], responsabilidades: [], meses: [] })} className="mt-3 text-sm text-blue-600 hover:underline">Limpar filtros</button>
             )}
           </div>
         )}
@@ -1827,6 +1929,7 @@ function GlosaAnalyzerContent() {
               { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
               { id: 'equipes', label: 'Por Equipe', icon: Users },
               { id: 'supervisao', label: 'Por Supervisão', icon: Activity },
+              { id: 'localidade', label: 'Por Localidade', icon: MapPin },
               { id: 'causas', label: 'Causas Raiz', icon: Target },
               { id: 'tabela-equipes', label: 'Vlr. Hora-Equipe', icon: Settings },
               { id: 'dados', label: 'Dados', icon: FileSpreadsheet }

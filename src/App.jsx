@@ -134,6 +134,109 @@ const ConfirmModal = ({ isOpen, title, message, onConfirm, onCancel, confirmText
 };
 
 // ============================================
+// COMPONENTE MULTI-SELECT
+// ============================================
+const MultiSelect = ({ options, selected, onChange, placeholder = 'Selecione...', label }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = React.useRef(null);
+
+  // Fechar ao clicar fora
+  React.useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const toggleOption = (option) => {
+    if (selected.includes(option)) {
+      onChange(selected.filter(item => item !== option));
+    } else {
+      onChange([...selected, option]);
+    }
+  };
+
+  const selectAll = () => {
+    onChange([...options]);
+  };
+
+  const clearAll = () => {
+    onChange([]);
+  };
+
+  const getDisplayText = () => {
+    if (selected.length === 0) return placeholder;
+    if (selected.length === 1) return selected[0];
+    if (selected.length === options.length) return 'Todas selecionadas';
+    return `${selected.length} selecionadas`;
+  };
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={`w-full px-3 py-2 border rounded-lg text-sm text-left flex items-center justify-between focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white ${selected.length > 0 ? 'border-blue-400 bg-blue-50' : 'border-gray-300'}`}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label={label}
+      >
+        <span className={selected.length === 0 ? 'text-gray-500' : 'text-gray-900'}>
+          {getDisplayText()}
+        </span>
+        <ChevronDown size={16} className={`text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-60 overflow-hidden">
+          {/* Header com ações */}
+          <div className="px-3 py-2 border-b bg-gray-50 flex items-center justify-between">
+            <span className="text-xs text-gray-500">{selected.length} de {options.length}</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={selectAll}
+                className="text-xs text-blue-600 hover:underline"
+              >
+                Todas
+              </button>
+              <button
+                type="button"
+                onClick={clearAll}
+                className="text-xs text-gray-500 hover:underline"
+              >
+                Limpar
+              </button>
+            </div>
+          </div>
+
+          {/* Lista de opções */}
+          <div className="overflow-y-auto max-h-48">
+            {options.map(option => (
+              <label
+                key={option}
+                className="flex items-center gap-2 px-3 py-2 hover:bg-gray-50 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.includes(option)}
+                  onChange={() => toggleOption(option)}
+                  className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span className="text-sm text-gray-700 truncate">{option}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================
 // SKELETON LOADING
 // ============================================
 const Skeleton = ({ className = '' }) => (
@@ -1023,7 +1126,7 @@ function GlosaAnalyzerContent() {
   const [equipesTable, setEquipesTable] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [filters, setFilters] = useState({ dateStart: '', dateEnd: '', equipe: '', responsabilidade: '', mes: '' });
+  const [filters, setFilters] = useState({ dateStart: '', dateEnd: '', equipes: [], responsabilidade: '', mes: '' });
   const [recalculatedCount, setRecalculatedCount] = useState(0);
 
   const valorHoraMap = useMemo(() => {
@@ -1125,7 +1228,7 @@ function GlosaAnalyzerContent() {
 
   const filteredData = useMemo(() => {
     return data.filter(row => {
-      if (filters.equipe && row.EQUIPE !== filters.equipe) return false;
+      if (filters.equipes.length > 0 && !filters.equipes.includes(row.EQUIPE)) return false;
       if (filters.responsabilidade && row.Responsabilidade !== filters.responsabilidade) return false;
       if (filters.mes && row.Mês !== parseInt(filters.mes)) return false;
       if (filters.dateStart && row.Data && row.Data < new Date(filters.dateStart)) return false;
@@ -1588,11 +1691,14 @@ function GlosaAnalyzerContent() {
                 <input id="filter-date-end" type="date" value={filters.dateEnd} onChange={(e) => setFilters(f => ({ ...f, dateEnd: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500" />
               </div>
               <div>
-                <label htmlFor="filter-equipe" className="block text-xs text-gray-500 mb-1">Equipe</label>
-                <select id="filter-equipe" value={filters.equipe} onChange={(e) => setFilters(f => ({ ...f, equipe: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
-                  <option value="">Todas</option>
-                  {filterOptions.equipes.map(eq => (<option key={eq} value={eq}>{eq}</option>))}
-                </select>
+                <label className="block text-xs text-gray-500 mb-1">Equipe</label>
+                <MultiSelect
+                  options={filterOptions.equipes}
+                  selected={filters.equipes}
+                  onChange={(equipes) => setFilters(f => ({ ...f, equipes }))}
+                  placeholder="Todas"
+                  label="Filtrar por equipes"
+                />
               </div>
               <div>
                 <label htmlFor="filter-causa" className="block text-xs text-gray-500 mb-1">Causa Raiz</label>
@@ -1609,8 +1715,8 @@ function GlosaAnalyzerContent() {
                 </select>
               </div>
             </div>
-            {(filters.dateStart || filters.dateEnd || filters.equipe || filters.responsabilidade || filters.mes) && (
-              <button onClick={() => setFilters({ dateStart: '', dateEnd: '', equipe: '', responsabilidade: '', mes: '' })} className="mt-3 text-sm text-blue-600 hover:underline">Limpar filtros</button>
+            {(filters.dateStart || filters.dateEnd || filters.equipes.length > 0 || filters.responsabilidade || filters.mes) && (
+              <button onClick={() => setFilters({ dateStart: '', dateEnd: '', equipes: [], responsabilidade: '', mes: '' })} className="mt-3 text-sm text-blue-600 hover:underline">Limpar filtros</button>
             )}
           </div>
         )}

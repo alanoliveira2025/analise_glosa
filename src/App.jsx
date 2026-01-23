@@ -160,6 +160,106 @@ const TableSkeleton = ({ rows = 5, cols = 6 }) => (
 );
 
 // ============================================
+// MULTI SELECT COMPONENT
+// ============================================
+const MultiSelect = ({ label, options, selectedValues, onChange, placeholder = 'Selecione...', formatOption }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = React.useRef(null);
+
+  // Fecha dropdown ao clicar fora
+  React.useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const toggleOption = (value) => {
+    if (selectedValues.includes(value)) {
+      onChange(selectedValues.filter(v => v !== value));
+    } else {
+      onChange([...selectedValues, value]);
+    }
+  };
+
+  const selectAll = () => {
+    if (selectedValues.length === options.length) {
+      onChange([]);
+    } else {
+      onChange([...options]);
+    }
+  };
+
+  const displayText = selectedValues.length === 0
+    ? placeholder
+    : selectedValues.length === options.length
+    ? 'Todos'
+    : `${selectedValues.length} selecionado(s)`;
+
+  const formatDisplay = (option) => {
+    return formatOption ? formatOption(option) : option;
+  };
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      <label className="block text-xs text-gray-500 mb-1">{label}</label>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 bg-white text-left flex items-center justify-between hover:bg-gray-50"
+        aria-label={`${label} - ${displayText}`}
+      >
+        <span className={selectedValues.length === 0 ? 'text-gray-400' : 'text-gray-700'}>
+          {displayText}
+        </span>
+        <ChevronDown size={16} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-60 overflow-y-auto">
+          {options.length > 0 && (
+            <div className="sticky top-0 bg-gray-50 border-b px-3 py-2">
+              <button
+                type="button"
+                onClick={selectAll}
+                className="text-xs text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1"
+              >
+                <Check size={14} />
+                {selectedValues.length === options.length ? 'Desmarcar Todos' : 'Selecionar Todos'}
+              </button>
+            </div>
+          )}
+
+          <div className="py-1">
+            {options.length === 0 ? (
+              <div className="px-3 py-2 text-sm text-gray-500">Nenhuma opção disponível</div>
+            ) : (
+              options.map(option => (
+                <label
+                  key={option}
+                  className="flex items-center px-3 py-2 hover:bg-blue-50 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedValues.includes(option)}
+                    onChange={() => toggleOption(option)}
+                    className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 mr-2"
+                  />
+                  <span className="text-sm text-gray-700 flex-1">{formatDisplay(option)}</span>
+                </label>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================
 // KPI CARD
 // ============================================
 const KPICard = ({ title, value, subtitle, icon: Icon, trend, trendValue, color = 'blue' }) => {
@@ -1023,7 +1123,7 @@ function GlosaAnalyzerContent() {
   const [equipesTable, setEquipesTable] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [filters, setFilters] = useState({ dateStart: '', dateEnd: '', equipe: '', responsabilidade: '', mes: '' });
+  const [filters, setFilters] = useState({ dateStart: '', dateEnd: '', equipes: [], responsabilidades: [], meses: [], supervisoes: [] });
   const [recalculatedCount, setRecalculatedCount] = useState(0);
 
   const valorHoraMap = useMemo(() => {
@@ -1031,6 +1131,16 @@ function GlosaAnalyzerContent() {
     equipesTable.forEach(eq => {
       if (eq.EQUIPE && eq['VALOR HORA']) {
         map[eq.EQUIPE] = parseFloat(eq['VALOR HORA']) || 0;
+      }
+    });
+    return map;
+  }, [equipesTable]);
+
+  const supervisaoMap = useMemo(() => {
+    const map = {};
+    equipesTable.forEach(eq => {
+      if (eq.EQUIPE && eq['SUPERVISÃO']) {
+        map[eq.EQUIPE] = eq['SUPERVISÃO'];
       }
     });
     return map;
@@ -1125,20 +1235,35 @@ function GlosaAnalyzerContent() {
 
   const filteredData = useMemo(() => {
     return data.filter(row => {
-      if (filters.equipe && row.EQUIPE !== filters.equipe) return false;
-      if (filters.responsabilidade && row.Responsabilidade !== filters.responsabilidade) return false;
-      if (filters.mes && row.Mês !== parseInt(filters.mes)) return false;
+      // Filtro de equipes (múltiplas)
+      if (filters.equipes.length > 0 && !filters.equipes.includes(row.EQUIPE)) return false;
+
+      // Filtro de responsabilidades (múltiplas)
+      if (filters.responsabilidades.length > 0 && !filters.responsabilidades.includes(row.Responsabilidade)) return false;
+
+      // Filtro de meses (múltiplos)
+      if (filters.meses.length > 0 && !filters.meses.includes(row.Mês)) return false;
+
+      // Filtro de supervisões (múltiplas) - via lookup na tabela de equipes
+      if (filters.supervisoes.length > 0) {
+        const supervisao = supervisaoMap[row.EQUIPE];
+        if (!supervisao || !filters.supervisoes.includes(supervisao)) return false;
+      }
+
+      // Filtros de data (intervalo)
       if (filters.dateStart && row.Data && row.Data < new Date(filters.dateStart)) return false;
       if (filters.dateEnd && row.Data && row.Data > new Date(filters.dateEnd)) return false;
+
       return true;
     });
-  }, [data, filters]);
+  }, [data, filters, supervisaoMap]);
 
   const filterOptions = useMemo(() => ({
     equipes: [...new Set(data.map(d => d.EQUIPE).filter(Boolean))].sort(),
     responsabilidades: [...new Set(data.map(d => d.Responsabilidade).filter(Boolean))].sort(),
-    meses: [...new Set(data.map(d => d.Mês).filter(Boolean))].sort((a, b) => a - b)
-  }), [data]);
+    meses: [...new Set(data.map(d => d.Mês).filter(Boolean))].sort((a, b) => a - b),
+    supervisoes: [...new Set(equipesTable.map(eq => eq['SUPERVISÃO']).filter(Boolean))].sort()
+  }), [data, equipesTable]);
 
   const kpis = useMemo(() => {
     if (!filteredData.length) return null;
@@ -1192,6 +1317,28 @@ function GlosaAnalyzerContent() {
       return { ...r, percentual: total > 0 ? (r.valor / total) * 100 : 0, percentualAcumulado: total > 0 ? (acumulado / total) * 100 : 0 };
     });
   }, [filteredData]);
+
+  const analysisBySupervisao = useMemo(() => {
+    const grouped = {};
+    filteredData.forEach(row => {
+      const supervisao = supervisaoMap[row.EQUIPE] || 'Não Informada';
+      if (!grouped[supervisao]) grouped[supervisao] = { supervisao, qtd: 0, valor: 0, horas: 0, equipes: new Set() };
+      grouped[supervisao].qtd++;
+      grouped[supervisao].valor += row['Vlr. Glosa'] || 0;
+      grouped[supervisao].horas += row['Indisponibilidade Apurada'] || 0;
+      grouped[supervisao].equipes.add(row.EQUIPE);
+    });
+    return Object.values(grouped)
+      .map(s => ({
+        ...s,
+        qtdEquipes: s.equipes.size,
+        equipes: Array.from(s.equipes),
+        mediaValor: s.valor / s.qtd,
+        mediaHoras: s.horas / s.qtd,
+        percentualTotal: kpis ? (s.valor / kpis.valorTotal) * 100 : 0
+      }))
+      .sort((a, b) => b.valor - a.valor);
+  }, [filteredData, supervisaoMap, kpis]);
 
   const evolucaoMensal = useMemo(() => {
     const grouped = {};
@@ -1486,6 +1633,57 @@ function GlosaAnalyzerContent() {
           </div>
         );
 
+      case 'supervisao':
+        return (
+          <div className="bg-white p-6 rounded-xl shadow-lg">
+            <h3 className="text-lg font-semibold mb-4">Análise por Supervisão</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-semibold">Rank</th>
+                    <th className="px-4 py-3 text-left font-semibold">Supervisão</th>
+                    <th className="px-4 py-3 text-right font-semibold">Equipes</th>
+                    <th className="px-4 py-3 text-right font-semibold">Ocorrências</th>
+                    <th className="px-4 py-3 text-right font-semibold">Valor Total</th>
+                    <th className="px-4 py-3 text-right font-semibold">Média/Glosa</th>
+                    <th className="px-4 py-3 text-right font-semibold">Horas</th>
+                    <th className="px-4 py-3 text-right font-semibold">% Total</th>
+                    <th className="px-4 py-3 text-center font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {analysisBySupervisao.map((sup, idx) => (
+                    <tr key={sup.supervisao} className="hover:bg-gray-50">
+                      <td className="px-4 py-3"><span className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${idx < 3 ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-600'}`}>{idx + 1}</span></td>
+                      <td className="px-4 py-3 font-medium">{sup.supervisao}</td>
+                      <td className="px-4 py-3 text-right">
+                        <span className="inline-flex items-center gap-1 px-2 py-1 bg-blue-50 text-blue-700 rounded-full text-xs font-medium" title={sup.equipes.join(', ')}>
+                          <Users size={12} />
+                          {sup.qtdEquipes}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">{sup.qtd}</td>
+                      <td className="px-4 py-3 text-right font-semibold text-red-600">{formatCurrency(sup.valor)}</td>
+                      <td className="px-4 py-3 text-right">{formatCurrency(sup.mediaValor)}</td>
+                      <td className="px-4 py-3 text-right">{formatNumber(sup.horas, 1)}h</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <div className="w-16 bg-gray-200 rounded-full h-2"><div className="bg-blue-600 h-2 rounded-full" style={{ width: `${Math.min(sup.percentualTotal, 100)}%` }} /></div>
+                          <span className="text-xs">{formatPercent(sup.percentualTotal)}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {sup.qtd > 20 ? <span className="px-2 py-1 bg-red-100 text-red-600 text-xs rounded-full">Crítico</span> : sup.qtd > 10 ? <span className="px-2 py-1 bg-yellow-100 text-yellow-600 text-xs rounded-full">Atenção</span> : <span className="px-2 py-1 bg-green-100 text-green-600 text-xs rounded-full">Normal</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+
       case 'causas':
         return (
           <div className="bg-white p-6 rounded-xl shadow-lg">
@@ -1578,7 +1776,7 @@ function GlosaAnalyzerContent() {
         {data.length > 0 && (
           <div className="bg-white rounded-xl shadow-lg p-4 mb-6">
             <div className="flex items-center gap-2 mb-3"><Filter size={18} className="text-gray-500" aria-hidden="true" /><span className="font-semibold text-gray-700">Filtros</span></div>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
               <div>
                 <label htmlFor="filter-date-start" className="block text-xs text-gray-500 mb-1">Data Início</label>
                 <input id="filter-date-start" type="date" value={filters.dateStart} onChange={(e) => setFilters(f => ({ ...f, dateStart: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500" />
@@ -1587,30 +1785,38 @@ function GlosaAnalyzerContent() {
                 <label htmlFor="filter-date-end" className="block text-xs text-gray-500 mb-1">Data Fim</label>
                 <input id="filter-date-end" type="date" value={filters.dateEnd} onChange={(e) => setFilters(f => ({ ...f, dateEnd: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500" />
               </div>
-              <div>
-                <label htmlFor="filter-equipe" className="block text-xs text-gray-500 mb-1">Equipe</label>
-                <select id="filter-equipe" value={filters.equipe} onChange={(e) => setFilters(f => ({ ...f, equipe: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
-                  <option value="">Todas</option>
-                  {filterOptions.equipes.map(eq => (<option key={eq} value={eq}>{eq}</option>))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="filter-causa" className="block text-xs text-gray-500 mb-1">Causa Raiz</label>
-                <select id="filter-causa" value={filters.responsabilidade} onChange={(e) => setFilters(f => ({ ...f, responsabilidade: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
-                  <option value="">Todas</option>
-                  {filterOptions.responsabilidades.map(r => (<option key={r} value={r}>{r}</option>))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="filter-mes" className="block text-xs text-gray-500 mb-1">Mês</label>
-                <select id="filter-mes" value={filters.mes} onChange={(e) => setFilters(f => ({ ...f, mes: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
-                  <option value="">Todos</option>
-                  {filterOptions.meses.map(m => (<option key={m} value={m}>Mês {m}</option>))}
-                </select>
-              </div>
+              <MultiSelect
+                label="Equipes"
+                options={filterOptions.equipes}
+                selectedValues={filters.equipes}
+                onChange={(values) => setFilters(f => ({ ...f, equipes: values }))}
+                placeholder="Todas"
+              />
+              <MultiSelect
+                label="Supervisão"
+                options={filterOptions.supervisoes}
+                selectedValues={filters.supervisoes}
+                onChange={(values) => setFilters(f => ({ ...f, supervisoes: values }))}
+                placeholder="Todas"
+              />
+              <MultiSelect
+                label="Causas Raiz"
+                options={filterOptions.responsabilidades}
+                selectedValues={filters.responsabilidades}
+                onChange={(values) => setFilters(f => ({ ...f, responsabilidades: values }))}
+                placeholder="Todas"
+              />
+              <MultiSelect
+                label="Meses"
+                options={filterOptions.meses}
+                selectedValues={filters.meses}
+                onChange={(values) => setFilters(f => ({ ...f, meses: values }))}
+                placeholder="Todos"
+                formatOption={(mes) => `Mês ${mes}`}
+              />
             </div>
-            {(filters.dateStart || filters.dateEnd || filters.equipe || filters.responsabilidade || filters.mes) && (
-              <button onClick={() => setFilters({ dateStart: '', dateEnd: '', equipe: '', responsabilidade: '', mes: '' })} className="mt-3 text-sm text-blue-600 hover:underline">Limpar filtros</button>
+            {(filters.dateStart || filters.dateEnd || filters.equipes.length > 0 || filters.supervisoes.length > 0 || filters.responsabilidades.length > 0 || filters.meses.length > 0) && (
+              <button onClick={() => setFilters({ dateStart: '', dateEnd: '', equipes: [], supervisoes: [], responsabilidades: [], meses: [] })} className="mt-3 text-sm text-blue-600 hover:underline">Limpar filtros</button>
             )}
           </div>
         )}
@@ -1620,6 +1826,7 @@ function GlosaAnalyzerContent() {
             {[
               { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
               { id: 'equipes', label: 'Por Equipe', icon: Users },
+              { id: 'supervisao', label: 'Por Supervisão', icon: Activity },
               { id: 'causas', label: 'Causas Raiz', icon: Target },
               { id: 'tabela-equipes', label: 'Vlr. Hora-Equipe', icon: Settings },
               { id: 'dados', label: 'Dados', icon: FileSpreadsheet }
